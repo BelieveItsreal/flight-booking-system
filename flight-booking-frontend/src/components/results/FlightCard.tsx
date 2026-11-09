@@ -6,17 +6,18 @@ import AirlineLogo from './AirlineLogo.tsx'
 import FareRow from './FareRow.tsx'
 import FlightRoute from './FlightRoute.tsx'
 
-const CABINS: CabinClass[] = ['Economy', 'Business']
-
 interface FlightCardProps {
     flight: Flight
     defaultCabin: CabinClass   // the class the user searched for; that row starts selected
+    visibleCabins: CabinClass[]
     onBook: (flight: Flight, cabin: CabinClass) => void
 }
 
-function FlightCard({ flight, defaultCabin, onBook }: FlightCardProps) {
+function FlightCard({ flight, defaultCabin, visibleCabins, onBook }: FlightCardProps) {
     const airline = AIRLINES[flight.airline]
-    const [selectedCabin, setSelectedCabin] = useState<CabinClass>(defaultCabin)
+    const [chosenCabin, setChosenCabin] = useState<CabinClass>(defaultCabin)
+    // if the Seat Class filter hides the chosen row, the first row on screen gets BOOK NOW
+    const selectedCabin = visibleCabins.includes(chosenCabin) ? chosenCabin: visibleCabins[0]
 
     return (
         <article
@@ -40,14 +41,14 @@ function FlightCard({ flight, defaultCabin, onBook }: FlightCardProps) {
             {/* Right part: one row per cabin class, split by a line */}
             <div className="border-t border-line md:w-72 md:shrink-0 md:border-t-0 md:border-l">
                 <div className="flex h-full flex-col divide-y divide-line">
-                    {CABINS.map((cabin) => (
+                    {visibleCabins.map((cabin) => (
                         <FareRow
                             key={cabin}
                             cabin={cabin}
                             fare={flight.fares[cabin]}
                             flightNumber={flight.flightNumber}
                             isSelected={cabin === selectedCabin}
-                            onSelect={() => setSelectedCabin(cabin)}
+                            onSelect={() => setChosenCabin(cabin)}
                             onBook={() => onBook(flight, cabin)}
                         />
                     ))}

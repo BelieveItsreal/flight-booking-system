@@ -101,3 +101,33 @@
         --rdp-day_button-height: 34px;
     }
 }
+
+/* ---------- Two-thumb price slider ----------
+   Two range inputs lie exactly on top of each other. The inputs ignore the mouse,
+   only their thumbs react, so both thumbs can be dragged even though the inputs overlap. */
+@layer components {
+    .dual-range {
+        @apply pointer-events-none absolute inset-0 h-full w-full appearance-none bg-transparent;
+    }
+    .dual-range::-webkit-slider-runnable-track,
+    .dual-range::-moz-range-track {
+        background: transparent;
+    }
+    .dual-range::-webkit-slider-thumb {
+        @apply pointer-events-auto size-5 cursor-pointer appearance-none rounded-full bg-primary shadow-md;
+    }
+    .dual-range::-moz-range-thumb {
+        @apply pointer-events-auto size-5 cursor-pointer rounded-full border-0 bg-primary shadow-md;
+    }
+
+    /* Keyboard focus: outline the thumb, not the whole invisible input */
+    .dual-range:focus-visible {
+        outline: none;
+    }
+    .dual-range:focus-visible::-webkit-slider-thumb {
+        @apply outline-2 outline-offset-2 outline-accent;
+    }
+    .dual-range:focus-visible::-moz-range-thumb {
+        @apply outline-2 outline-offset-2 outline-accent;
+    }
+}

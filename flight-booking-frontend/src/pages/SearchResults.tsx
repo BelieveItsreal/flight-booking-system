@@ -1,6 +1,6 @@
 import type {Flight} from "../data/flights.ts";
 import {Link, useSearchParams} from "react-router";
-import {useEffect, useMemo, useState} from "react";
+import {useEffect, useMemo, useReducer, useRef, useState} from "react";
 import {parseSearchParams} from "../utils/searchParams.ts";
 import {searchFlights} from "../api/flightApi.ts";
 import {findAirport} from "../data/airports.ts";
@@ -9,18 +9,24 @@ import FlightCard from "../components/results/FlightCard.tsx";
 import type { CabinClass } from "../store/searchSlice.ts";
 import { sortFlights, type SortKey } from "../utils/sortFlights.ts";
 import SortTabs from "../components/results/SortTabs.tsx";
-
+import {DEFAULT_FILTERS, filterFlights, type FlightFilters, getVisibleCabins} from "../utils/flightFilters.ts";
+import FiltersSidebar from "../components/results/FiltersSidebar.tsx";
+import {INITIAL_VIEW, resultsReducer} from "../utils/resultsView.ts";
+import {PAGE_SIZE} from "../utils/pagination.ts";
+import Pagination from "../components/results/Pagination.tsx";
 
 interface SearchResult{
     key: string,
     flights: Flight[]
 }
+const NO_FLIGHTS: Flight[]= []
 function SearchResults(){
     const [searchParams] = useSearchParams()
     const searchKey = searchParams.toString()
     const search = useMemo(() => parseSearchParams(searchParams), [searchParams])
     const  [result, setResult] = useState<SearchResult | null>(null)
-    const [sortKey, setSortKey] = useState<SortKey>('cheapest')
+    const [view, dispatch] = useReducer(resultsReducer, INITIAL_VIEW)
+    const resultsRef = useRef<HTMLElement>(null)
     useEffect(() => {
         if (!search) return
         let ignore = false
@@ -33,7 +39,27 @@ function SearchResults(){
     }, [search, searchKey])
 
     const isLoading = search !== null && result?.key !== searchKey
-    const flights = isLoading ? [] : (result?.flights ?? [])
+    const flights = isLoading ? NO_FLIGHTS : (result?.flights ?? NO_FLIGHTS)
+    const searchCabin = search?.cabinClass ?? 'Economy'
+
+    const results = useMemo(() => {
+        const visibleCabins = getVisibleCabins(view.filters)
+        // Sort and label prices by the searched class, unless the Seat Class filter hides it
+        const priceCabin = visibleCabins.includes(searchCabin) ? searchCabin : visibleCabins[0]
+        const filtered = filterFlights(flights, view.filters, priceCabin)
+        const sorted = sortFlights(filtered, view.sortKey, priceCabin)
+        const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE))
+        const page = Math.min(view.page, totalPages)   // a new search may have fewer pages than the one we're on
+        return {
+            visibleCabins,
+            priceCabin,
+            filtered,
+            page,
+            totalPages,
+            pageFlights: sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+        }
+    }, [flights, view, searchCabin])
+
     if (!search){
         return(
             <div className="min-h-[calc(100vh-4rem)] bg-page py-16">
@@ -50,10 +76,27 @@ function SearchResults(){
 
     const fromCity = findAirport(search.from)?.city ?? search.from
     const toCity = findAirport(search.to)?.city ?? search.to
-    const sortedFlights = sortFlights(flights, sortKey, search.cabinClass)
     const handleBook = (flight: Flight, cabin: CabinClass) => {
         console.log('Book', flight.flightNumber, cabin, flight.fares[cabin].price)
     }
+
+    const scrollToResults = () => {
+        const section = resultsRef.current
+        if (section && section.getBoundingClientRect().top < 80) section.scrollIntoView({ block: 'start' })
+    }
+    const changeFilters = (filters: FlightFilters) => {
+        dispatch({ type: 'setFilters', filters })
+        scrollToResults()
+    }
+    const changeSort = (sortKey: SortKey) => {
+        dispatch({ type: 'setSort', sortKey})
+        scrollToResults()
+    }
+    const changePage = (page: number) => {
+        dispatch({ type: 'setPage', page})
+        scrollToResults()
+    }
+
     return (
         <div className="min-h-[calc(100vh-4rem)] bg-page py-6">
             <div className="wrapper space-y-5">
@@ -62,11 +105,11 @@ function SearchResults(){
                 </h1>
                 <SearchSummaryBar search={search}/>
                 <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[290px_1fr]">
-                    <aside aria-label="Filters" className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">
-                        Filters sidebar
+                    <aside aria-label="Filters">
+                        <FiltersSidebar flights={flights} filters={view.filters} onChange={changeFilters} />
                     </aside>
-                    <section aria-label="Flight results" aria-busy={isLoading}>
-                        {/* Steps 4–6: SortTabs + FlightCards, step 9: Pagination */}
+                    {/* scroll-mt-20 stops scrollIntoView from hiding the top under the sticky navbar */}
+                    <section ref={resultsRef} aria-label="Flight results" aria-busy={isLoading} className="scroll-mt-20">
                         {isLoading ? (
                             <p className="text-muted">Searching flights…</p>
                         ) : flights.length === 0 ? (
@@ -74,16 +117,34 @@ function SearchResults(){
                             <p className="rounded-xl bg-surface p-6 text-center text-muted shadow-card">
                                 No flights found for this route. Try a different date or city.
                             </p>
+                        ) : results.filtered.length === 0 ? (
+                            <div className="rounded-xl bg-surface p-8 text-center shadow-card">
+                                <p className="font-semibold text-ink">No flights match your filters</p>
+                                <p className="mt-1 text-sm text-muted">Try removing a filter or widening the price range.</p>
+                                <button
+                                    type="button"
+                                    onClick={() => changeFilters(DEFAULT_FILTERS)}
+                                    className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary-light"
+                                >
+                                    Clear all filters
+                                </button>
+                            </div>
                         ) : (
                             <>
-                                <SortTabs flights={flights} cabin={search.cabinClass} value={sortKey} onChange={setSortKey} />
+                                <SortTabs flights={results.filtered} cabin={results.priceCabin} value={view.sortKey} onChange={changeSort} />
                                 <ul className="mt-4 space-y-4">
-                                    {sortedFlights.slice(0, 5).map((flight) => (
+                                    {results.pageFlights.map((flight) => (
                                         <li key={flight.id}>
-                                            <FlightCard flight={flight} defaultCabin={search.cabinClass} onBook={handleBook} />
+                                            <FlightCard
+                                                flight={flight}
+                                                defaultCabin={search.cabinClass}
+                                                visibleCabins={results.visibleCabins}
+                                                onBook={handleBook}
+                                            />
                                         </li>
                                     ))}
                                 </ul>
+                                <Pagination page={results.page} totalPages={results.totalPages} onChange={changePage} />
                             </>
                         )}
                     </section>
@@ -92,5 +153,4 @@ function SearchResults(){
         </div>
     )
 }
-
 export default SearchResults
