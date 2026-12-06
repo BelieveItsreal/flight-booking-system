@@ -1,12 +1,12 @@
 import type {Flight} from "../data/flights.ts";
-import {Link, useSearchParams} from "react-router";
+import {Link, useNavigate, useSearchParams} from "react-router";
 import {useEffect, useMemo, useReducer, useRef, useState} from "react";
 import {parseSearchParams} from "../utils/searchParams.ts";
 import {searchFlights} from "../api/flightApi.ts";
 import {findAirport} from "../data/airports.ts";
 import SearchSummaryBar from "../components/results/SearchSummaryBar.tsx";
 import FlightCard from "../components/results/FlightCard.tsx";
-import type { CabinClass } from "../store/searchSlice.ts";
+import { loadSearch, type CabinClass } from "../store/searchSlice.ts";
 import { sortFlights, type SortKey } from "../utils/sortFlights.ts";
 import SortTabs from "../components/results/SortTabs.tsx";
 import {DEFAULT_FILTERS, filterFlights, type FlightFilters, getVisibleCabins} from "../utils/flightFilters.ts";
@@ -14,6 +14,8 @@ import FiltersSidebar from "../components/results/FiltersSidebar.tsx";
 import {INITIAL_VIEW, resultsReducer} from "../utils/resultsView.ts";
 import {PAGE_SIZE} from "../utils/pagination.ts";
 import Pagination from "../components/results/Pagination.tsx";
+import {useAppDispatch} from "../store/hooks.ts";
+import {startBooking} from "../store/bookingSlice.ts";
 
 interface SearchResult{
     key: string,
@@ -27,6 +29,8 @@ function SearchResults(){
     const  [result, setResult] = useState<SearchResult | null>(null)
     const [view, dispatch] = useReducer(resultsReducer, INITIAL_VIEW)
     const resultsRef = useRef<HTMLElement>(null)
+    const navigate = useNavigate()
+    const appDispatch = useAppDispatch()
     useEffect(() => {
         if (!search) return
         let ignore = false
@@ -37,6 +41,11 @@ function SearchResults(){
             ignore = true
         }
     }, [search, searchKey])
+
+    // The URL is the source of truth; copy it into Redux so Home and Modify Search show the same search
+    useEffect(() => {
+        if (search) appDispatch(loadSearch(search))
+    }, [search, appDispatch])
 
     const isLoading = search !== null && result?.key !== searchKey
     const flights = isLoading ? NO_FLIGHTS : (result?.flights ?? NO_FLIGHTS)
@@ -77,7 +86,14 @@ function SearchResults(){
     const fromCity = findAirport(search.from)?.city ?? search.from
     const toCity = findAirport(search.to)?.city ?? search.to
     const handleBook = (flight: Flight, cabin: CabinClass) => {
-        console.log('Book', flight.flightNumber, cabin, flight.fares[cabin].price)
+        appDispatch(startBooking({
+            flight,
+            cabin,
+            travellers: { adults: search.adults, children: search.children, infants: search.infants },
+            departureDate: search.departure,
+            searchQuery: searchKey,
+        }))
+        navigate('/booking')
     }
 
     const scrollToResults = () => {
